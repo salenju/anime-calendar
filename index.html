@@ -1,9 +1,27 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dianqing">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0e7490" />
+    <meta name="theme-color" content="#177cb0" />
+    <script>
+      (() => {
+        try {
+          const saved = localStorage.getItem("anime-calendar:theme");
+          const ok = [
+            "haitang",
+            "jiangzi",
+            "qingcong",
+            "feicui",
+            "dianlan",
+            "dianqing",
+            "weilan",
+            "bise",
+          ].includes(saved);
+          if (ok) document.documentElement.dataset.theme = saved;
+        } catch {}
+      })();
+    </script>
     <meta name="description" content="动漫更新日历 — 本地记录追番日程，支持离线查看" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -35,6 +53,26 @@
         <button type="button" class="btn btn-primary" id="btn-add" aria-haspopup="dialog">
           <span aria-hidden="true">+</span> 添加
         </button>
+        <div class="theme-wrap" id="theme-wrap">
+          <div
+            class="theme-rail"
+            id="theme-rail"
+            role="menu"
+            aria-label="选择皮肤"
+            aria-hidden="true"
+          ></div>
+          <button
+            type="button"
+            class="btn btn-ghost btn-theme"
+            id="btn-theme"
+            aria-haspopup="true"
+            aria-expanded="false"
+            aria-controls="theme-rail"
+          >
+            <span class="btn-theme-swatch" aria-hidden="true"></span>
+            换肤
+          </button>
+        </div>
       </div>
     </header>
 

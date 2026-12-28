@@ -1,13 +1,25 @@
 const STORAGE_KEY = "anime-calendar:v1";
+const THEME_KEY = "anime-calendar:theme";
+
+const THEMES = [
+  { id: "haitang", name: "海棠红", color: "#db5a6b" },
+  { id: "jiangzi", name: "绛紫", color: "#8c4356" },
+  { id: "qingcong", name: "青葱", color: "#0aa344" },
+  { id: "feicui", name: "翡翠色", color: "#3de1ad" },
+  { id: "dianlan", name: "靛蓝", color: "#065279" },
+  { id: "dianqing", name: "靛青", color: "#177cb0" },
+  { id: "weilan", name: "蔚蓝", color: "#70f3ff" },
+  { id: "bise", name: "碧色", color: "#1bd1a5" },
+];
 
 const WEEKDAYS = [
-  { value: 1, label: "周一", short: "一" },
-  { value: 2, label: "周二", short: "二" },
-  { value: 3, label: "周三", short: "三" },
-  { value: 4, label: "周四", short: "四" },
-  { value: 5, label: "周五", short: "五" },
-  { value: 6, label: "周六", short: "六" },
-  { value: 0, label: "周日", short: "日" },
+  { value: 1, label: "一", short: "一" },
+  { value: 2, label: "二", short: "二" },
+  { value: 3, label: "三", short: "三" },
+  { value: 4, label: "四", short: "四" },
+  { value: 5, label: "五", short: "五" },
+  { value: 6, label: "六", short: "六" },
+  { value: 0, label: "日", short: "日" },
 ];
 
 const STATUSES = [
@@ -66,6 +78,10 @@ const els = {
   btnDelete: document.getElementById("btn-delete"),
   btnSave: document.getElementById("btn-save"),
   toast: document.getElementById("toast"),
+  btnTheme: document.getElementById("btn-theme"),
+  themeWrap: document.getElementById("theme-wrap"),
+  themeRail: document.getElementById("theme-rail"),
+  themeColorMeta: document.querySelector('meta[name="theme-color"]'),
 };
 
 const state = {
@@ -73,6 +89,8 @@ const state = {
   weekdayFilter: String(todayWeekday()),
   statusFilter: "all",
   editingId: null,
+  theme: "dianqing",
+  themeOpen: false,
 };
 
 let toastTimer = 0;
@@ -111,6 +129,44 @@ function loadItems() {
 
 function saveItems() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state.items));
+}
+
+function loadTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  if (THEMES.some((t) => t.id === saved)) return saved;
+  return "dianqing";
+}
+
+function applyTheme(themeId) {
+  const theme = THEMES.find((t) => t.id === themeId) ?? THEMES.find((t) => t.id === "dianqing");
+  state.theme = theme.id;
+  document.documentElement.dataset.theme = theme.id;
+  localStorage.setItem(THEME_KEY, theme.id);
+  if (els.themeColorMeta) els.themeColorMeta.content = theme.color;
+  renderThemePanel();
+}
+
+function setThemePanelOpen(open) {
+  state.themeOpen = open;
+  els.themeWrap.classList.toggle("is-open", open);
+  els.themeRail.setAttribute("aria-hidden", String(!open));
+  els.btnTheme.setAttribute("aria-expanded", String(open));
+}
+
+function renderThemePanel() {
+  els.themeRail.innerHTML = THEMES.map(
+    (theme, index) => `
+    <button
+      type="button"
+      class="theme-swatch${state.theme === theme.id ? " is-active" : ""}"
+      role="menuitemradio"
+      aria-checked="${state.theme === theme.id}"
+      data-theme="${theme.id}"
+      title="${theme.name}"
+      aria-label="${theme.name}"
+      style="--swatch: ${theme.color}; --i: ${index}"
+    ></button>`
+  ).join("");
 }
 
 function normalizeItem(item) {
@@ -154,26 +210,32 @@ function fillSelects() {
 
 function renderFilters() {
   const weekdayChips = [
-    { value: "all", label: "全部" },
+    { value: "all", label: "全" },
     ...WEEKDAYS.map((d) => ({ value: String(d.value), label: d.label })),
   ];
 
+  const today = String(todayWeekday());
+
   els.weekdayFilters.innerHTML = weekdayChips
-    .map(
-      (chip) => `
+    .map((chip) => {
+      const isToday = chip.value === today;
+      return `
       <button
         type="button"
-        class="chip"
+        class="chip${isToday ? " is-today" : ""}"
         role="tab"
         data-weekday="${chip.value}"
         aria-selected="${state.weekdayFilter === chip.value}"
-      >${chip.label}</button>`
-    )
+        ${isToday ? 'title="今天"' : ""}
+      >${chip.label}</button>`;
+    })
     .join("");
 
   const statusChips = [
-    { value: "all", label: "全部状态" },
-    ...STATUSES.map((s) => ({ value: s.value, label: s.label })),
+    { value: "all", label: "全部" },
+    { value: "airing", label: "更新" },
+    { value: "finished", label: "完结" },
+    { value: "hiatus", label: "暂停" },
   ];
 
   els.statusFilters.innerHTML = statusChips
@@ -395,6 +457,25 @@ function bindEvents() {
   els.btnClose.addEventListener("click", closeDialog);
   els.btnCancel.addEventListener("click", closeDialog);
 
+  els.btnTheme.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setThemePanelOpen(!state.themeOpen);
+  });
+
+  els.themeRail.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-theme]");
+    if (!btn) return;
+    applyTheme(btn.dataset.theme);
+    setThemePanelOpen(false);
+    showToast(`已切换为${THEMES.find((t) => t.id === btn.dataset.theme)?.name ?? "新皮肤"}`);
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!state.themeOpen) return;
+    if (event.target.closest(".theme-wrap")) return;
+    setThemePanelOpen(false);
+  });
+
   els.weekdayFilters.addEventListener("click", (event) => {
     const btn = event.target.closest("[data-weekday]");
     if (!btn) return;
@@ -438,6 +519,10 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.themeOpen) {
+      setThemePanelOpen(false);
+      return;
+    }
     if (event.key === "Escape" && els.dialog.open) closeDialog();
   });
 }
@@ -456,6 +541,7 @@ async function registerServiceWorker() {
 
 function init() {
   fillSelects();
+  applyTheme(loadTheme());
   state.items = loadItems();
   bindEvents();
   renderFilters();
