@@ -104,6 +104,56 @@ function todayWeekday() {
   return new Date().getDay();
 }
 
+function todayDateString() {
+  return formatDate(new Date());
+}
+
+function formatDate(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function parseDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? "");
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getFullYear() !== Number(match[1]) ||
+    date.getMonth() !== Number(match[2]) - 1 ||
+    date.getDate() !== Number(match[3])
+  ) {
+    return null;
+  }
+  return date;
+}
+
+function startOfToday() {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+function countUpdatesSince(anchorDate, weekday, today = startOfToday()) {
+  const anchor = parseDate(anchorDate);
+  if (!anchor) return 0;
+
+  let delta = (Number(weekday) - anchor.getDay() + 7) % 7;
+  if (delta === 0) delta = 7;
+  const first = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() + delta);
+  if (first > today) return 0;
+
+  const days = Math.round((today - first) / 86400000);
+  return Math.floor(days / 7) + 1;
+}
+
+function effectiveEpisode(item, today = startOfToday()) {
+  if (item.status !== "airing") return item.currentEpisode;
+  const increments = countUpdatesSince(item.anchorDate, item.weekday, today);
+  return Math.min(item.totalEpisodes, item.currentEpisode + increments);
+}
+
 function weekdayMeta(value) {
   return WEEKDAYS.find((d) => d.value === Number(value)) ?? WEEKDAYS[0];
 }
@@ -115,15 +165,16 @@ function statusMeta(value) {
 function loadItems() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED));
-      return structuredClone(SEED);
-    }
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return structuredClone(SEED);
-    return parsed.map(normalizeItem).filter(Boolean);
+    const parsed = raw ? JSON.parse(raw) : structuredClone(SEED);
+    const items = (Array.isArray(parsed) ? parsed : structuredClone(SEED))
+      .map(normalizeItem)
+      .filter(Boolean);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    return items;
   } catch {
-    return structuredClone(SEED);
+    const items = structuredClone(SEED).map(normalizeItem).filter(Boolean);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    return items;
   }
 }
 
@@ -178,6 +229,7 @@ function normalizeItem(item) {
   const currentEpisode = Math.max(0, Number(item.currentEpisode) || 0);
   const totalEpisodes = Math.max(1, Number(item.totalEpisodes) || 1);
   const status = STATUSES.some((s) => s.value === item.status) ? item.status : "airing";
+  const anchorDate = parseDate(item.anchorDate) ? item.anchorDate : todayDateString();
 
   return {
     id: String(item.id || uid()),
@@ -186,6 +238,7 @@ function normalizeItem(item) {
     currentEpisode: Math.min(currentEpisode, 9999),
     totalEpisodes: Math.min(totalEpisodes, 9999),
     status,
+    anchorDate,
   };
 }
 
@@ -275,8 +328,8 @@ function renderSummary(items) {
   `;
 }
 
-function progressPercent(item) {
-  return Math.min(100, Math.round((item.currentEpisode / item.totalEpisodes) * 100));
+function progressPercent(item, episode) {
+  return Math.min(100, Math.round((episode / item.totalEpisodes) * 100));
 }
 
 function renderBoard() {
@@ -310,7 +363,8 @@ function renderBoard() {
       ? list
           .map((item) => {
             const status = statusMeta(item.status);
-            const percent = progressPercent(item);
+            const episode = effectiveEpisode(item);
+            const percent = progressPercent(item, episode);
             return `
               <button type="button" class="anime-item" data-id="${item.id}" aria-label="编辑 ${escapeHtml(item.name)}">
                 <div class="anime-top">
@@ -319,7 +373,7 @@ function renderBoard() {
                 </div>
                 <div class="anime-meta">
                   <span>每周${day.short}</span>
-                  <span>第 ${item.currentEpisode} / ${item.totalEpisodes} 集</span>
+                  <span>第 ${episode} / ${item.totalEpisodes} 集</span>
                 </div>
                 <div class="progress" aria-hidden="true">
                   <div class="progress-track">
@@ -379,7 +433,7 @@ function openEdit(id) {
   els.fieldName.value = item.name;
   els.fieldWeekday.value = String(item.weekday);
   els.fieldStatus.value = item.status;
-  els.fieldCurrent.value = String(item.currentEpisode);
+  els.fieldCurrent.value = String(effectiveEpisode(item));
   els.fieldTotal.value = String(item.totalEpisodes);
   els.formError.hidden = true;
   els.dialog.showModal();
@@ -422,6 +476,7 @@ function readForm() {
       status,
       currentEpisode,
       totalEpisodes,
+      anchorDate: todayDateString(),
     },
   };
 }
@@ -516,6 +571,13 @@ function bindEvents() {
 
   els.dialog.addEventListener("click", (event) => {
     if (event.target === els.dialog) closeDialog();
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      renderFilters();
+      renderBoard();
+    }
   });
 
   document.addEventListener("keydown", (event) => {
