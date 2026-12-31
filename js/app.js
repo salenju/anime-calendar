@@ -78,6 +78,8 @@ const els = {
   btnDelete: document.getElementById("btn-delete"),
   btnSave: document.getElementById("btn-save"),
   toast: document.getElementById("toast"),
+  updateBanner: document.getElementById("update-banner"),
+  btnUpdate: document.getElementById("btn-update"),
   btnTheme: document.getElementById("btn-theme"),
   themeWrap: document.getElementById("theme-wrap"),
   themeRail: document.getElementById("theme-rail"),
@@ -94,6 +96,40 @@ const state = {
 };
 
 let toastTimer = 0;
+let serviceWorkerRegistration = null;
+let waitingUpdateWorker = null;
+let updateReloadInProgress = false;
+let hadServiceWorkerController = false;
+
+function showUpdatePrompt(worker) {
+  waitingUpdateWorker = worker;
+  if (els.updateBanner) els.updateBanner.hidden = false;
+}
+
+function applyUpdate() {
+  const worker = waitingUpdateWorker ?? serviceWorkerRegistration?.waiting;
+  if (worker) {
+    worker.postMessage({ type: "SKIP_WAITING" });
+    return;
+  }
+  updateReloadInProgress = true;
+  window.location.reload();
+}
+
+function watchInstallingWorker(worker) {
+  if (!worker) return;
+  const onStateChange = () => {
+    if (worker.state !== "installed") return;
+    worker.removeEventListener("statechange", onStateChange);
+    if (navigator.serviceWorker.controller) {
+      showUpdatePrompt(worker);
+    } else {
+      worker.postMessage({ type: "SKIP_WAITING" });
+    }
+  };
+  worker.addEventListener("statechange", onStateChange);
+  if (worker.state === "installed") onStateChange();
+}
 
 function uid() {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -511,6 +547,7 @@ function bindEvents() {
   els.btnEmptyAdd.addEventListener("click", openCreate);
   els.btnClose.addEventListener("click", closeDialog);
   els.btnCancel.addEventListener("click", closeDialog);
+  els.btnUpdate?.addEventListener("click", applyUpdate);
 
   els.btnTheme.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -595,7 +632,43 @@ async function registerServiceWorker() {
     const registration = await navigator.serviceWorker.register("./sw.js", {
       scope: "./",
     });
-    registration.update?.();
+    serviceWorkerRegistration = registration;
+    hadServiceWorkerController = Boolean(navigator.serviceWorker.controller);
+
+    registration.addEventListener("updatefound", () => {
+      watchInstallingWorker(registration.installing);
+    });
+
+    if (registration.installing) watchInstallingWorker(registration.installing);
+    if (registration.waiting) {
+      if (hadServiceWorkerController) {
+        showUpdatePrompt(registration.waiting);
+      } else {
+        registration.waiting.postMessage({ type: "SKIP_WAITING" });
+      }
+    }
+
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (updateReloadInProgress) return;
+      if (!hadServiceWorkerController) {
+        hadServiceWorkerController = true;
+        return;
+      }
+      updateReloadInProgress = true;
+      window.location.reload();
+    });
+
+    const checkForUpdate = () => {
+      if (document.visibilityState !== "visible") return;
+      registration.update().catch(() => {});
+    };
+
+    document.addEventListener("visibilitychange", checkForUpdate);
+    window.setInterval(checkForUpdate, 30 * 60 * 1000);
+
+    registration.update().catch((error) => {
+      console.warn("Service worker update check failed:", error);
+    });
   } catch (error) {
     console.warn("Service worker registration failed:", error);
   }
