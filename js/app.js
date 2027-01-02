@@ -106,12 +106,10 @@ const els = {
   settingsError: document.getElementById("settings-error"),
   categoryManageList: document.getElementById("category-manage-list"),
   settingsUncategorized: document.getElementById("settings-uncategorized"),
+  themeGrid: document.getElementById("theme-grid"),
   toast: document.getElementById("toast"),
   updateBanner: document.getElementById("update-banner"),
   btnUpdate: document.getElementById("btn-update"),
-  btnTheme: document.getElementById("btn-theme"),
-  themeWrap: document.getElementById("theme-wrap"),
-  themeRail: document.getElementById("theme-rail"),
   themeColorMeta: document.querySelector('meta[name="theme-color"]'),
 };
 
@@ -124,7 +122,6 @@ const state = {
   categoryFilter: "all",
   editingId: null,
   theme: "dianqing",
-  themeOpen: false,
 };
 
 let toastTimer = 0;
@@ -359,29 +356,25 @@ function applyTheme(themeId) {
   document.documentElement.dataset.theme = theme.id;
   localStorage.setItem(THEME_KEY, theme.id);
   if (els.themeColorMeta) els.themeColorMeta.content = theme.color;
-  renderThemePanel();
+  renderThemeGrid();
 }
 
-function setThemePanelOpen(open) {
-  state.themeOpen = open;
-  els.themeWrap.classList.toggle("is-open", open);
-  els.themeRail.setAttribute("aria-hidden", String(!open));
-  els.btnTheme.setAttribute("aria-expanded", String(open));
-}
-
-function renderThemePanel() {
-  els.themeRail.innerHTML = THEMES.map(
-    (theme, index) => `
+function renderThemeGrid() {
+  if (!els.themeGrid) return;
+  els.themeGrid.innerHTML = THEMES.map(
+    (theme) => `
     <button
       type="button"
-      class="theme-swatch${state.theme === theme.id ? " is-active" : ""}"
-      role="menuitemradio"
+      class="theme-option${state.theme === theme.id ? " is-active" : ""}"
+      role="radio"
       aria-checked="${state.theme === theme.id}"
       data-theme="${theme.id}"
-      title="${theme.name}"
-      aria-label="${theme.name}"
-      style="--swatch: ${theme.color}; --i: ${index}"
-    ></button>`
+      title="${escapeHtml(theme.name)}"
+    >
+      <span class="theme-option-swatch" style="--swatch: ${theme.color}" aria-hidden="true"></span>
+      <span class="theme-option-name">${escapeHtml(theme.name)}</span>
+      <span class="theme-option-mark" aria-hidden="true">✓</span>
+    </button>`
   ).join("");
 }
 
@@ -974,6 +967,7 @@ function deleteCategory(id) {
 
 function openSettings() {
   showSettingsError("");
+  renderThemeGrid();
   renderSettingsCategories();
   els.settingsDialog.showModal();
 }
@@ -1029,8 +1023,7 @@ function handleCardClick(event) {
 }
 
 function bindEvents() {
-  els.btnAdd.addEventListener("click", openCreate);
-  els.btnEmptyAdd.addEventListener("click", () => {
+  els.btnAdd.addEventListener("click", openCreate);  els.btnEmptyAdd.addEventListener("click", () => {
     if (els.btnEmptyAdd.dataset.action === "clear-filters") {
       clearFilters();
     } else {
@@ -1048,6 +1041,13 @@ function bindEvents() {
     const btn = event.target.closest("[data-view]");
     if (!btn) return;
     setView(btn.dataset.view);
+  });
+
+  els.themeGrid.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-theme]");
+    if (!btn) return;
+    applyTheme(btn.dataset.theme);
+    showToast(`已切换为${THEMES.find((t) => t.id === btn.dataset.theme)?.name ?? "新主题"}`);
   });
 
   els.btnSettings.addEventListener("click", openSettings);
@@ -1091,25 +1091,6 @@ function bindEvents() {
       showSettingsError("");
       if (result.deleted) showToast("已删除分类");
     }
-  });
-
-  els.btnTheme.addEventListener("click", (event) => {
-    event.stopPropagation();
-    setThemePanelOpen(!state.themeOpen);
-  });
-
-  els.themeRail.addEventListener("click", (event) => {
-    const btn = event.target.closest("[data-theme]");
-    if (!btn) return;
-    applyTheme(btn.dataset.theme);
-    setThemePanelOpen(false);
-    showToast(`已切换为${THEMES.find((t) => t.id === btn.dataset.theme)?.name ?? "新皮肤"}`);
-  });
-
-  document.addEventListener("click", (event) => {
-    if (!state.themeOpen) return;
-    if (event.target.closest(".theme-wrap")) return;
-    setThemePanelOpen(false);
   });
 
   els.weekdayFilters.addEventListener("click", (event) => {
@@ -1167,10 +1148,6 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && state.themeOpen) {
-      setThemePanelOpen(false);
-      return;
-    }
     if (event.key === "Escape" && els.settingsDialog.open) {
       closeSettings();
       return;

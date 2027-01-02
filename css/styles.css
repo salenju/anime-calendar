@@ -278,105 +278,6 @@ button {
   overflow: visible;
 }
 
-.theme-wrap {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: flex-end;
-  min-width: 0;
-  overflow: visible;
-}
-
-.btn-theme {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding-left: 0.75rem;
-  padding-right: 0.85rem;
-  flex-shrink: 0;
-  z-index: 2;
-}
-
-.btn-theme-swatch {
-  width: 0.85rem;
-  height: 0.85rem;
-  border-radius: 999px;
-  background: var(--accent);
-  box-shadow: inset 0 0 0 1px rgba(19, 33, 43, 0.12);
-  transition: background 0.35s ease;
-}
-
-.theme-rail {
-  display: flex;
-  flex-direction: row-reverse;
-  align-items: center;
-  gap: 0.12rem;
-  max-width: 0;
-  margin-right: 0;
-  padding-block: 0.2rem;
-  margin-block: -0.2rem;
-  overflow-x: clip;
-  overflow-y: visible;
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    max-width 0.38s ease,
-    margin-right 0.38s ease,
-    opacity 0.2s ease;
-}
-
-.theme-wrap.is-open .theme-rail {
-  max-width: 100%;
-  margin-right: 0.3rem;
-  opacity: 1;
-  pointer-events: auto;
-  overflow-x: clip;
-  overflow-y: visible;
-}
-
-.theme-swatch {
-  appearance: none;
-  border: 0;
-  border-radius: 999px;
-  width: 1.85rem;
-  height: 1.85rem;
-  padding: 0;
-  flex: 0 0 auto;
-  position: relative;
-  background: transparent;
-  opacity: 0;
-  transform: translateX(10px) scale(0.72);
-  transition:
-    opacity 0.22s ease,
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-  transition-delay: 0s;
-}
-
-.theme-swatch::before {
-  content: "";
-  position: absolute;
-  inset: 0.28rem;
-  border-radius: inherit;
-  background: var(--swatch);
-  border: 1.5px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 0 0 1px rgba(19, 33, 43, 0.12);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.theme-wrap.is-open .theme-swatch {
-  opacity: 1;
-  transform: translateX(0) scale(1);
-  transition-delay: calc(var(--i, 0) * 45ms);
-}
-
-.theme-swatch:hover::before {
-  transform: scale(1.08);
-}
-
-.theme-swatch.is-active::before {
-  box-shadow: 0 0 0 1.5px var(--ink);
-}
-
 .page {
   padding: 0.75rem clamp(1rem, 4vw, 2rem) calc(2rem + var(--safe-bottom));
   max-width: 1200px;
@@ -961,6 +862,82 @@ button {
   gap: 0.55rem;
 }
 
+.settings-sheet {
+  max-height: calc(100vh - 1.5rem);
+  max-height: calc(100dvh - 1.5rem);
+  overflow-y: auto;
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.2rem, 1fr));
+  gap: 0.5rem;
+  max-height: min(17rem, 42vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.15rem;
+}
+
+.theme-option {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  padding: 0.55rem 0.6rem;
+  background: #fbfcfd;
+  color: var(--ink-soft);
+  text-align: left;
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.theme-option:hover {
+  border-color: rgba(var(--accent-rgb), 0.3);
+  background: rgba(var(--accent-rgb), 0.06);
+}
+
+.theme-option.is-active {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.1);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.22);
+}
+
+.theme-option-swatch {
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--swatch);
+  border: 1.5px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 1px rgba(19, 33, 43, 0.12);
+}
+
+.theme-option-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.theme-option-mark {
+  flex-shrink: 0;
+  color: var(--accent-deep);
+  font-size: 0.85rem;
+  font-weight: 700;
+  opacity: 0;
+}
+
+.theme-option.is-active .theme-option-mark {
+  opacity: 1;
+}
+
 .settings-section h3 {
   margin: 0;
   font-size: 0.95rem;
@@ -1171,19 +1148,6 @@ button {
 
   .header-actions > .btn-primary {
     flex: 0 0 auto;
-  }
-
-  .theme-wrap.is-open .theme-rail {
-    max-width: calc(100% - 4.5rem);
-  }
-
-  .theme-swatch {
-    width: 1.7rem;
-    height: 1.7rem;
-  }
-
-  .theme-swatch::before {
-    inset: 0.24rem;
   }
 
   .field-grid {

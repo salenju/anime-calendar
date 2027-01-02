@@ -54,26 +54,6 @@
           <span aria-hidden="true">+</span> 添加
         </button>
         <button type="button" class="btn btn-ghost" id="btn-settings" aria-haspopup="dialog">设置</button>
-        <div class="theme-wrap" id="theme-wrap">
-          <div
-            class="theme-rail"
-            id="theme-rail"
-            role="menu"
-            aria-label="选择皮肤"
-            aria-hidden="true"
-          ></div>
-          <button
-            type="button"
-            class="btn btn-ghost btn-theme"
-            id="btn-theme"
-            aria-haspopup="true"
-            aria-expanded="false"
-            aria-controls="theme-rail"
-          >
-            <span class="btn-theme-swatch" aria-hidden="true"></span>
-            换肤
-          </button>
-        </div>
       </div>
     </header>
 
@@ -175,6 +155,12 @@
           <h2 id="settings-title">设置</h2>
           <button type="button" class="icon-btn" id="btn-settings-close" aria-label="关闭">×</button>
         </header>
+
+        <section class="settings-section" aria-labelledby="themes-heading">
+          <h3 id="themes-heading">外观主题</h3>
+          <p class="settings-hint">选择喜欢的配色，切换后会立即生效并自动保存。</p>
+          <div class="theme-grid" id="theme-grid" role="radiogroup" aria-labelledby="themes-heading"></div>
+        </section>
 
         <section class="settings-section" aria-labelledby="categories-heading">
           <h3 id="categories-heading">分类管理</h3>
