@@ -1,5 +1,13 @@
 const STORAGE_KEY = "anime-calendar:v1";
+const CATEGORY_KEY = "anime-calendar:categories";
 const THEME_KEY = "anime-calendar:theme";
+const DEFAULT_CATEGORY_ID = "anime";
+const UNCATEGORIZED_ID = "uncategorized";
+const DEFAULT_CATEGORIES = [
+  { id: "tv", name: "美剧" },
+  { id: "anime", name: "动漫" },
+  { id: "movie", name: "电影" },
+];
 
 const THEMES = [
   { id: "haitang", name: "海棠红", color: "#db5a6b" },
@@ -56,11 +64,16 @@ const SEED = [
 ];
 
 const els = {
+  viewTabs: document.getElementById("view-tabs"),
   weekBoard: document.getElementById("week-board"),
+  watchlistList: document.getElementById("watchlist-list"),
   weekdayFilters: document.getElementById("weekday-filters"),
   statusFilters: document.getElementById("status-filters"),
+  categoryFilters: document.getElementById("category-filters"),
   summary: document.getElementById("summary"),
   emptyState: document.getElementById("empty-state"),
+  emptyTitle: document.getElementById("empty-title"),
+  emptyDesc: document.getElementById("empty-desc"),
   dialog: document.getElementById("anime-dialog"),
   form: document.getElementById("anime-form"),
   dialogTitle: document.getElementById("dialog-title"),
@@ -68,6 +81,8 @@ const els = {
   fieldName: document.getElementById("field-name"),
   fieldWeekday: document.getElementById("field-weekday"),
   fieldStatus: document.getElementById("field-status"),
+  fieldCategory: document.getElementById("field-category"),
+  fieldList: document.getElementById("field-list"),
   fieldCurrent: document.getElementById("field-current"),
   fieldCurrentDate: document.getElementById("field-current-date"),
   fieldEpisodeDate: document.getElementById("field-episode-date"),
@@ -81,6 +96,16 @@ const els = {
   btnCancel: document.getElementById("btn-cancel"),
   btnDelete: document.getElementById("btn-delete"),
   btnSave: document.getElementById("btn-save"),
+  btnSettings: document.getElementById("btn-settings"),
+  settingsDialog: document.getElementById("settings-dialog"),
+  btnSettingsClose: document.getElementById("btn-settings-close"),
+  btnSettingsDone: document.getElementById("btn-settings-done"),
+  categoryAddForm: document.getElementById("category-add-form"),
+  newCategoryName: document.getElementById("new-category-name"),
+  btnAddCategory: document.getElementById("btn-add-category"),
+  settingsError: document.getElementById("settings-error"),
+  categoryManageList: document.getElementById("category-manage-list"),
+  settingsUncategorized: document.getElementById("settings-uncategorized"),
   toast: document.getElementById("toast"),
   updateBanner: document.getElementById("update-banner"),
   btnUpdate: document.getElementById("btn-update"),
@@ -92,8 +117,11 @@ const els = {
 
 const state = {
   items: [],
+  categories: [],
+  view: "watching",
   weekdayFilter: String(todayWeekday()),
   statusFilter: "all",
+  categoryFilter: "all",
   editingId: null,
   theme: "dianqing",
   themeOpen: false,
@@ -235,17 +263,81 @@ function statusMeta(value) {
   return STATUSES.find((s) => s.value === value) ?? STATUSES[0];
 }
 
+function normalizeCategory(category, index) {
+  if (!category || typeof category !== "object") return null;
+  const name = String(category.name ?? "").trim().slice(0, 20);
+  if (!name || name === "未分类") return null;
+  const rawId = String(category.id ?? "").trim();
+  return { id: rawId || `cat-${index}-${Date.now()}`, name };
+}
+
+function loadCategories() {
+  try {
+    const raw = localStorage.getItem(CATEGORY_KEY);
+    if (raw === null) {
+      const defaults = structuredClone(DEFAULT_CATEGORIES);
+      localStorage.setItem(CATEGORY_KEY, JSON.stringify(defaults));
+      return defaults;
+    }
+    const parsed = JSON.parse(raw);
+    const source = Array.isArray(parsed) ? parsed : structuredClone(DEFAULT_CATEGORIES);
+    const categories = [];
+    const seenIds = new Set();
+    const seenNames = new Set();
+    source.forEach((entry, index) => {
+      const category = normalizeCategory(entry, index);
+      if (!category) return;
+      let id = category.id;
+      while (seenIds.has(id)) id = uid();
+      let name = category.name;
+      let suffix = 2;
+      while (seenNames.has(name)) name = `${category.name}(${suffix++})`.slice(0, 20);
+      seenIds.add(id);
+      seenNames.add(name);
+      categories.push({ id, name });
+    });
+    localStorage.setItem(CATEGORY_KEY, JSON.stringify(categories));
+    return categories;
+  } catch {
+    const defaults = structuredClone(DEFAULT_CATEGORIES);
+    localStorage.setItem(CATEGORY_KEY, JSON.stringify(defaults));
+    return defaults;
+  }
+}
+
+function saveCategories() {
+  localStorage.setItem(CATEGORY_KEY, JSON.stringify(state.categories));
+}
+
+function categoryName(categoryId) {
+  return state.categories.find((c) => c.id === categoryId)?.name ?? "未分类";
+}
+
+function categoryUsageCount(categoryId) {
+  return state.items.filter((item) => item.categoryId === categoryId).length;
+}
+
+function resolveCategoryId(rawId, categories) {
+  const id = String(rawId ?? "").trim();
+  if (id === UNCATEGORIZED_ID) return UNCATEGORIZED_ID;
+  if (id && categories.some((c) => c.id === id)) return id;
+  if (!id && categories.some((c) => c.id === DEFAULT_CATEGORY_ID)) return DEFAULT_CATEGORY_ID;
+  return UNCATEGORIZED_ID;
+}
+
 function loadItems() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : structuredClone(SEED);
     const items = (Array.isArray(parsed) ? parsed : structuredClone(SEED))
-      .map(normalizeItem)
+      .map((item) => normalizeItem(item, state.categories))
       .filter(Boolean);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
     return items;
   } catch {
-    const items = structuredClone(SEED).map(normalizeItem).filter(Boolean);
+    const items = structuredClone(SEED)
+      .map((item) => normalizeItem(item, state.categories))
+      .filter(Boolean);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
     return items;
   }
@@ -293,7 +385,7 @@ function renderThemePanel() {
   ).join("");
 }
 
-function normalizeItem(item) {
+function normalizeItem(item, categories = state.categories) {
   if (!item || typeof item !== "object") return null;
   const name = String(item.name ?? "").trim();
   if (!name) return null;
@@ -306,6 +398,8 @@ function normalizeItem(item) {
   const parsedEpisodeDate = parseDate(item.episodeUpdatedAt);
   const episodeUpdatedAt =
     parsedEpisodeDate && parsedEpisodeDate <= startOfToday() ? item.episodeUpdatedAt : null;
+  const categoryId = resolveCategoryId(item.categoryId, categories);
+  const watchlist = Boolean(item.watchlist);
 
   return {
     id: String(item.id || uid()),
@@ -315,6 +409,8 @@ function normalizeItem(item) {
     totalEpisodes: Math.min(totalEpisodes, 9999),
     status,
     anchorDate,
+    categoryId,
+    watchlist,
     ...(episodeUpdatedAt ? { episodeUpdatedAt } : {}),
   };
 }
@@ -336,6 +432,30 @@ function fillSelects() {
   els.fieldStatus.innerHTML = STATUSES.map(
     (s) => `<option value="${s.value}">${s.label}</option>`
   ).join("");
+}
+
+function fillCategorySelect(preferredValue = els.fieldCategory.value) {
+  const options = [
+    ...state.categories.map((category) => ({ id: category.id, name: category.name })),
+    { id: UNCATEGORIZED_ID, name: "未分类" },
+  ];
+  els.fieldCategory.innerHTML = options
+    .map((option) => `<option value="${escapeHtml(option.id)}">${escapeHtml(option.name)}</option>`)
+    .join("");
+  els.fieldCategory.value = options.some((option) => option.id === preferredValue)
+    ? preferredValue
+    : options[0]?.id ?? UNCATEGORIZED_ID;
+}
+
+function defaultCategoryId() {
+  const filterValid =
+    state.categoryFilter === UNCATEGORIZED_ID ||
+    state.categories.some((category) => category.id === state.categoryFilter);
+  if (state.categoryFilter !== "all" && filterValid) return state.categoryFilter;
+  if (state.categories.some((category) => category.id === DEFAULT_CATEGORY_ID)) {
+    return DEFAULT_CATEGORY_ID;
+  }
+  return state.categories[0]?.id ?? UNCATEGORIZED_ID;
 }
 
 function renderFilters() {
@@ -378,10 +498,43 @@ function renderFilters() {
       >${chip.label}</button>`
     )
     .join("");
+
+  const hasUncategorized = state.items.some((item) => item.categoryId === UNCATEGORIZED_ID);
+  const categoryChips = [
+    { value: "all", label: "全部" },
+    ...state.categories.map((category) => ({ value: category.id, label: category.name })),
+    ...(hasUncategorized ? [{ value: UNCATEGORIZED_ID, label: "未分类" }] : []),
+  ];
+  if (!categoryChips.some((chip) => chip.value === state.categoryFilter)) {
+    state.categoryFilter = "all";
+  }
+
+  els.categoryFilters.innerHTML = categoryChips
+    .map(
+      (chip) => `
+      <button
+        type="button"
+        class="chip ${state.categoryFilter === chip.value ? "is-active" : ""}"
+        data-category="${escapeHtml(chip.value)}"
+        aria-pressed="${state.categoryFilter === chip.value}"
+      >${escapeHtml(chip.label)}</button>`
+    )
+    .join("");
+}
+
+function viewItems() {
+  return state.items.filter((item) =>
+    state.view === "watchlist" ? item.watchlist : !item.watchlist
+  );
 }
 
 function filteredItems() {
-  return state.items.filter((item) => {
+  return viewItems().filter((item) => {
+    const categoryOk =
+      state.categoryFilter === "all" ? true : item.categoryId === state.categoryFilter;
+    if (!categoryOk) return false;
+    if (state.view === "watchlist") return true;
+
     const weekdayOk =
       state.weekdayFilter === "all"
         ? true
@@ -394,13 +547,45 @@ function filteredItems() {
   });
 }
 
-function renderSummary(items) {
-  const airing = state.items.filter((i) => i.status === "airing").length;
-  const today = state.items.filter((i) => i.weekday === todayWeekday()).length;
+function renderViewTabs() {
+  const watchlistCount = state.items.filter((item) => item.watchlist).length;
+  const watchingCount = state.items.length - watchlistCount;
+  const tabs = [
+    { value: "watching", label: "在看", count: watchingCount },
+    { value: "watchlist", label: "收藏待看", count: watchlistCount },
+  ];
+  els.viewTabs.innerHTML = tabs
+    .map(
+      (tab) => `
+      <button
+        type="button"
+        class="view-tab${state.view === tab.value ? " is-active" : ""}"
+        role="tab"
+        data-view="${tab.value}"
+        aria-selected="${state.view === tab.value}"
+      >${tab.label} <span class="view-count">${tab.count}</span></button>`
+    )
+    .join("");
+}
+
+function renderSummary(items, viewList) {
+  const watchlistCount = state.items.filter((i) => i.watchlist).length;
+  const watchingCount = state.items.length - watchlistCount;
+  if (state.view === "watchlist") {
+    els.summary.innerHTML = `
+      <span>收藏待看 <strong>${watchlistCount}</strong> 部</span>
+      <span>在看 <strong>${watchingCount}</strong> 部</span>
+      <span>当前显示 <strong>${items.length}</strong></span>
+    `;
+    return;
+  }
+  const airing = viewList.filter((i) => i.status === "airing").length;
+  const today = viewList.filter((i) => i.weekday === todayWeekday()).length;
   els.summary.innerHTML = `
-    <span>共 <strong>${state.items.length}</strong> 部</span>
+    <span>在看 <strong>${watchingCount}</strong> 部</span>
     <span>更新中 <strong>${airing}</strong></span>
     <span>今日更新 <strong>${today}</strong></span>
+    <span>收藏待看 <strong>${watchlistCount}</strong> 部</span>
     <span>当前显示 <strong>${items.length}</strong></span>
   `;
 }
@@ -409,16 +594,84 @@ function progressPercent(item, episode) {
   return Math.min(100, Math.round((episode / item.totalEpisodes) * 100));
 }
 
+function renderItemCard(item) {
+  const status = statusMeta(item.status);
+  const episode = effectiveEpisode(item);
+  const airingDate = episodeAiringDate(item);
+  const percent = progressPercent(item, episode);
+  const actions = item.watchlist
+    ? `<button type="button" class="mini-btn" data-action="move-watching" data-id="${item.id}">移入在看</button>
+       <button type="button" class="mini-btn" data-action="unwatchlist" data-id="${item.id}">取消待看</button>`
+    : `<button type="button" class="mini-btn" data-action="add-watchlist" data-id="${item.id}">加入待看</button>`;
+  return `
+    <div class="anime-card">
+      <button type="button" class="anime-item" data-edit="${item.id}" aria-label="编辑 ${escapeHtml(item.name)}">
+        <div class="anime-top">
+          <div class="anime-name">${escapeHtml(item.name)}</div>
+          <span class="badge ${status.badge}">${status.label}</span>
+        </div>
+        <div class="anime-meta">
+          <span class="category-tag">${escapeHtml(categoryName(item.categoryId))}</span>
+          <span>每周${weekdayMeta(item.weekday).short}</span>
+          <span>第 ${episode} / ${item.totalEpisodes} 集</span>
+          ${airingDate ? `<span>更新于 ${airingDate}</span>` : ""}
+        </div>
+        <div class="progress" aria-hidden="true">
+          <div class="progress-track">
+            <div class="progress-fill" style="width:${percent}%"></div>
+          </div>
+        </div>
+      </button>
+      <div class="anime-actions">${actions}</div>
+    </div>`;
+}
+
 function renderBoard() {
+  const inView = viewItems();
   const items = filteredItems();
-  renderSummary(items);
+  renderViewTabs();
+  renderSummary(items, inView);
 
-  const hasAny = state.items.length > 0;
-  els.emptyState.hidden = hasAny;
-  els.weekBoard.hidden = !hasAny;
+  els.weekdayFilters.hidden = state.view === "watchlist";
+  els.statusFilters.hidden = state.view === "watchlist";
 
-  if (!hasAny) {
+  const showEmpty = inView.length === 0 || items.length === 0;
+  els.emptyState.hidden = !showEmpty;
+  els.weekBoard.hidden = showEmpty || state.view !== "watching";
+  els.watchlistList.hidden = showEmpty || state.view !== "watchlist";
+
+  if (showEmpty) {
     els.weekBoard.innerHTML = "";
+    els.watchlistList.innerHTML = "";
+    if (inView.length === 0) {
+      if (state.view === "watchlist") {
+        els.emptyTitle.textContent = "收藏待看还是空的";
+        els.emptyDesc.textContent = "把想看的电影、美剧或动漫加入收藏待看，之后随时移入在看。";
+        els.btnEmptyAdd.textContent = "添加待看条目";
+      } else {
+        els.emptyTitle.textContent = state.items.length > 0 ? "在看清单为空" : "还没有追番";
+        els.emptyDesc.textContent =
+          state.items.length > 0
+            ? "从收藏待看移入在看，或添加一部新的条目。"
+            : "添加一部动漫，记录每周更新日、集数和状态。";
+        els.btnEmptyAdd.textContent = "添加第一部";
+      }
+      els.btnEmptyAdd.dataset.action = "add";
+    } else {
+      els.emptyTitle.textContent = "没有符合条件的条目";
+      els.emptyDesc.textContent = "当前筛选下暂无内容，换个分类或筛选条件试试。";
+      els.btnEmptyAdd.textContent = "清除筛选";
+      els.btnEmptyAdd.dataset.action = "clear-filters";
+    }
+    return;
+  }
+
+  if (state.view === "watchlist") {
+    els.watchlistList.innerHTML = items
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"))
+      .map(renderItemCard)
+      .join("");
     return;
   }
 
@@ -437,31 +690,7 @@ function renderBoard() {
     const list = grouped[day.value];
     const hidden = showOnly !== null && day.value !== showOnly;
     const cards = list.length
-      ? list
-          .map((item) => {
-            const status = statusMeta(item.status);
-            const episode = effectiveEpisode(item);
-            const airingDate = episodeAiringDate(item);
-            const percent = progressPercent(item, episode);
-            return `
-              <button type="button" class="anime-item" data-id="${item.id}" aria-label="编辑 ${escapeHtml(item.name)}">
-                <div class="anime-top">
-                  <div class="anime-name">${escapeHtml(item.name)}</div>
-                  <span class="badge ${status.badge}">${status.label}</span>
-                </div>
-                <div class="anime-meta">
-                  <span>每周${day.short}</span>
-                  <span>第 ${episode} / ${item.totalEpisodes} 集</span>
-                  ${airingDate ? `<span>更新于 ${airingDate}</span>` : ""}
-                </div>
-                <div class="progress" aria-hidden="true">
-                  <div class="progress-track">
-                    <div class="progress-fill" style="width:${percent}%"></div>
-                  </div>
-                </div>
-              </button>`;
-          })
-          .join("")
+      ? list.map(renderItemCard).join("")
       : `<p class="day-empty">暂无安排</p>`;
 
     return `
@@ -496,13 +725,15 @@ function refreshEpisodeDateWarning() {
 
 function openCreate() {
   state.editingId = null;
-  els.dialogTitle.textContent = "添加动漫";
+  els.dialogTitle.textContent = "添加条目";
   els.btnDelete.hidden = true;
   els.btnSave.textContent = "添加";
   els.form.reset();
   els.fieldId.value = "";
   els.fieldWeekday.value = String(todayWeekday());
   els.fieldStatus.value = "airing";
+  fillCategorySelect(defaultCategoryId());
+  els.fieldList.value = state.view === "watchlist" ? "watchlist" : "watching";
   els.fieldCurrent.value = "1";
   els.fieldCurrentDate.hidden = true;
   els.fieldCurrentDate.textContent = "";
@@ -522,13 +753,15 @@ function openEdit(id) {
   if (!item) return;
 
   state.editingId = id;
-  els.dialogTitle.textContent = "编辑动漫";
+  els.dialogTitle.textContent = "编辑条目";
   els.btnDelete.hidden = false;
   els.btnSave.textContent = "保存";
   els.fieldId.value = item.id;
   els.fieldName.value = item.name;
   els.fieldWeekday.value = String(item.weekday);
   els.fieldStatus.value = item.status;
+  fillCategorySelect(item.categoryId);
+  els.fieldList.value = item.watchlist ? "watchlist" : "watching";
   els.fieldCurrent.value = String(effectiveEpisode(item));
   const airingDate = episodeAiringDate(item);
   els.fieldCurrentDate.hidden = !airingDate;
@@ -555,16 +788,24 @@ function readForm() {
   const name = els.fieldName.value.trim();
   const weekday = Number(els.fieldWeekday.value);
   const status = els.fieldStatus.value;
+  const categoryId = els.fieldCategory.value;
   const currentEpisode = Number(els.fieldCurrent.value);
   const totalEpisodes = Number(els.fieldTotal.value);
   const episodeUpdatedAt = els.fieldEpisodeDate.value;
+  const watchlist = els.fieldList.value === "watchlist";
 
-  if (!name) return { error: "请填写动漫名称" };
+  if (!name) return { error: "请填写名称" };
   if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
     return { error: "请选择更新时间" };
   }
   if (!STATUSES.some((s) => s.value === status)) {
     return { error: "请选择更新状态" };
+  }
+  if (
+    categoryId !== UNCATEGORIZED_ID &&
+    !state.categories.some((category) => category.id === categoryId)
+  ) {
+    return { error: "请选择分类" };
   }
   if (!Number.isFinite(currentEpisode) || currentEpisode < 0) {
     return { error: "当前集数无效" };
@@ -593,6 +834,8 @@ function readForm() {
       name,
       weekday,
       status,
+      categoryId,
+      watchlist,
       currentEpisode,
       totalEpisodes,
       anchorDate: existing?.anchorDate ?? todayDateString(),
@@ -608,10 +851,12 @@ function upsertItem(item) {
     showToast("已保存修改");
   } else {
     state.items.unshift(item);
-    showToast("已添加动漫");
+    showToast("已添加条目");
   }
   saveItems();
+  renderFilters();
   renderBoard();
+  renderSettingsCategories();
 }
 
 function deleteItem(id) {
@@ -622,19 +867,231 @@ function deleteItem(id) {
   state.items = state.items.filter((i) => i.id !== id);
   saveItems();
   closeDialog();
+  renderFilters();
   renderBoard();
+  renderSettingsCategories();
   showToast("已删除");
+}
+
+function showSettingsError(message) {
+  els.settingsError.hidden = !message;
+  els.settingsError.textContent = message;
+}
+
+function renderSettingsCategories() {
+  const uncategorizedCount = categoryUsageCount(UNCATEGORIZED_ID);
+  els.settingsUncategorized.hidden = uncategorizedCount === 0;
+  els.settingsUncategorized.textContent = uncategorizedCount
+    ? `未分类条目：${uncategorizedCount} 个`
+    : "";
+  if (!state.categories.length) {
+    els.categoryManageList.innerHTML = `<li class="category-empty">暂无分类，添加一个分类后再使用</li>`;
+    return;
+  }
+  els.categoryManageList.innerHTML = state.categories
+    .map((category) => {
+      const used = categoryUsageCount(category.id);
+      return `
+        <li class="category-row" data-category-id="${escapeHtml(category.id)}">
+          <div class="category-row-top">
+            <input
+              type="text"
+              class="category-name-input"
+              value="${escapeHtml(category.name)}"
+              maxlength="20"
+              aria-label="分类名称"
+            />
+            <span class="category-usage">${used ? `${used} 个条目` : "未使用"}</span>
+          </div>
+          <div class="category-row-actions">
+            <button type="button" class="mini-btn" data-category-action="save">重命名</button>
+            <button type="button" class="mini-btn mini-btn-danger" data-category-action="delete">删除</button>
+          </div>
+        </li>`;
+    })
+    .join("");
+}
+
+function validateCategoryName(name, excludeId = null) {
+  const trimmed = String(name ?? "").trim();
+  if (!trimmed) return { error: "请填写分类名称" };
+  if (trimmed.length > 20) return { error: "分类名称不能超过 20 个字" };
+  if (trimmed === "未分类") return { error: "「未分类」为保留名称" };
+  if (state.categories.some((c) => c.name === trimmed && c.id !== excludeId)) {
+    return { error: "分类名称已存在" };
+  }
+  return { name: trimmed };
+}
+
+function refreshCategoryUI() {
+  fillCategorySelect();
+  renderSettingsCategories();
+  renderFilters();
+  renderBoard();
+}
+
+function addCategory(name) {
+  const result = validateCategoryName(name);
+  if (result.error) return result;
+  const category = { id: uid(), name: result.name };
+  state.categories.push(category);
+  saveCategories();
+  refreshCategoryUI();
+  return { category };
+}
+
+function renameCategory(id, name) {
+  const category = state.categories.find((c) => c.id === id);
+  if (!category) return { error: "分类不存在" };
+  const result = validateCategoryName(name, id);
+  if (result.error) return result;
+  category.name = result.name;
+  saveCategories();
+  refreshCategoryUI();
+  return { category };
+}
+
+function deleteCategory(id) {
+  const index = state.categories.findIndex((c) => c.id === id);
+  if (index < 0) return { error: "分类不存在" };
+  const category = state.categories[index];
+  const used = categoryUsageCount(id);
+  const message =
+    used > 0
+      ? `确定删除分类「${category.name}」吗？当前有 ${used} 个条目正在使用，删除后将移入「未分类」。`
+      : `确定删除分类「${category.name}」吗？`;
+  if (!window.confirm(message)) return { cancelled: true };
+  state.items = state.items.map((item) =>
+    item.categoryId === id ? { ...item, categoryId: UNCATEGORIZED_ID } : item
+  );
+  state.categories.splice(index, 1);
+  if (state.categoryFilter === id) state.categoryFilter = "all";
+  saveCategories();
+  saveItems();
+  refreshCategoryUI();
+  return { deleted: category, moved: used };
+}
+
+function openSettings() {
+  showSettingsError("");
+  renderSettingsCategories();
+  els.settingsDialog.showModal();
+}
+
+function closeSettings() {
+  if (els.settingsDialog.open) els.settingsDialog.close();
+}
+
+function setView(view) {
+  state.view = view === "watchlist" ? "watchlist" : "watching";
+  renderFilters();
+  renderBoard();
+}
+
+function clearFilters() {
+  state.weekdayFilter = "all";
+  state.statusFilter = "all";
+  state.categoryFilter = "all";
+  renderFilters();
+  renderBoard();
+}
+
+function setWatchlist(id, watchlist, switchToWatching = false) {
+  const item = state.items.find((i) => i.id === id);
+  if (!item) return;
+  item.watchlist = watchlist;
+  saveItems();
+  if (switchToWatching) {
+    state.view = "watching";
+    state.weekdayFilter = "all";
+    state.statusFilter = "all";
+  }
+  renderFilters();
+  renderBoard();
+  showToast(watchlist ? "已加入收藏待看" : switchToWatching ? "已移入在看" : "已取消待看");
+}
+
+function handleCardClick(event) {
+  const actionBtn = event.target.closest("[data-action]");
+  if (actionBtn) {
+    const id = actionBtn.dataset.id;
+    if (actionBtn.dataset.action === "add-watchlist") {
+      setWatchlist(id, true);
+    } else if (actionBtn.dataset.action === "unwatchlist") {
+      setWatchlist(id, false);
+    } else if (actionBtn.dataset.action === "move-watching") {
+      setWatchlist(id, false, true);
+    }
+    return;
+  }
+  const editBtn = event.target.closest("[data-edit]");
+  if (editBtn) openEdit(editBtn.dataset.edit);
 }
 
 function bindEvents() {
   els.btnAdd.addEventListener("click", openCreate);
-  els.btnEmptyAdd.addEventListener("click", openCreate);
+  els.btnEmptyAdd.addEventListener("click", () => {
+    if (els.btnEmptyAdd.dataset.action === "clear-filters") {
+      clearFilters();
+    } else {
+      openCreate();
+    }
+  });
   els.btnClose.addEventListener("click", closeDialog);
   els.btnCancel.addEventListener("click", closeDialog);
   els.btnUpdate?.addEventListener("click", applyUpdate);
   els.fieldEpisodeDate.addEventListener("input", refreshEpisodeDateWarning);
   els.fieldEpisodeDate.addEventListener("change", refreshEpisodeDateWarning);
   els.fieldWeekday.addEventListener("change", refreshEpisodeDateWarning);
+
+  els.viewTabs.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-view]");
+    if (!btn) return;
+    setView(btn.dataset.view);
+  });
+
+  els.btnSettings.addEventListener("click", openSettings);
+  els.btnSettingsClose.addEventListener("click", closeSettings);
+  els.btnSettingsDone.addEventListener("click", closeSettings);
+  els.settingsDialog.addEventListener("click", (event) => {
+    if (event.target === els.settingsDialog) closeSettings();
+  });
+  els.categoryAddForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const result = addCategory(els.newCategoryName.value);
+    if (result.error) {
+      showSettingsError(result.error);
+      return;
+    }
+    els.newCategoryName.value = "";
+    showSettingsError("");
+    showToast("已添加分类");
+  });
+  els.categoryManageList.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-category-action]");
+    if (!btn) return;
+    const row = btn.closest("[data-category-id]");
+    const id = row?.dataset.categoryId;
+    if (!id) return;
+    if (btn.dataset.categoryAction === "save") {
+      const input = row.querySelector(".category-name-input");
+      const result = renameCategory(id, input?.value);
+      if (result.error) {
+        showSettingsError(result.error);
+        return;
+      }
+      showSettingsError("");
+      showToast("已重命名分类");
+    } else if (btn.dataset.categoryAction === "delete") {
+      const result = deleteCategory(id);
+      if (result.error) {
+        showSettingsError(result.error);
+        return;
+      }
+      showSettingsError("");
+      if (result.deleted) showToast("已删除分类");
+    }
+  });
 
   els.btnTheme.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -671,11 +1128,16 @@ function bindEvents() {
     renderBoard();
   });
 
-  els.weekBoard.addEventListener("click", (event) => {
-    const card = event.target.closest("[data-id]");
-    if (!card) return;
-    openEdit(card.dataset.id);
+  els.categoryFilters.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-category]");
+    if (!btn) return;
+    state.categoryFilter = btn.dataset.category;
+    renderFilters();
+    renderBoard();
   });
+
+  els.weekBoard.addEventListener("click", handleCardClick);
+  els.watchlistList.addEventListener("click", handleCardClick);
 
   els.form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -707,6 +1169,10 @@ function bindEvents() {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && state.themeOpen) {
       setThemePanelOpen(false);
+      return;
+    }
+    if (event.key === "Escape" && els.settingsDialog.open) {
+      closeSettings();
       return;
     }
     if (event.key === "Escape" && els.dialog.open) closeDialog();
@@ -762,12 +1228,15 @@ async function registerServiceWorker() {
 }
 
 function init() {
-  fillSelects();
   applyTheme(loadTheme());
+  state.categories = loadCategories();
   state.items = loadItems();
+  fillSelects();
+  fillCategorySelect();
   bindEvents();
   renderFilters();
   renderBoard();
+  renderSettingsCategories();
   registerServiceWorker();
 }
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = "anime-calendar-v5";
+const CACHE_NAME = "anime-calendar-v6";
 const ASSETS = [
   "./",
   "./index.html",
