@@ -69,6 +69,10 @@ const els = {
   fieldWeekday: document.getElementById("field-weekday"),
   fieldStatus: document.getElementById("field-status"),
   fieldCurrent: document.getElementById("field-current"),
+  fieldCurrentDate: document.getElementById("field-current-date"),
+  fieldEpisodeDate: document.getElementById("field-episode-date"),
+  fieldEpisodeDateNote: document.getElementById("field-episode-date-note"),
+  fieldEpisodeDateWarn: document.getElementById("field-episode-date-warn"),
   fieldTotal: document.getElementById("field-total"),
   formError: document.getElementById("form-error"),
   btnAdd: document.getElementById("btn-add"),
@@ -171,23 +175,56 @@ function startOfToday() {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
-function countUpdatesSince(anchorDate, weekday, today = startOfToday()) {
+function firstUpdateDate(anchorDate, weekday) {
   const anchor = parseDate(anchorDate);
-  if (!anchor) return 0;
+  if (!anchor) return null;
 
   let delta = (Number(weekday) - anchor.getDay() + 7) % 7;
   if (delta === 0) delta = 7;
-  const first = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() + delta);
-  if (first > today) return 0;
+  return new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() + delta);
+}
+
+function countUpdatesSince(anchorDate, weekday, today = startOfToday()) {
+  const first = firstUpdateDate(anchorDate, weekday);
+  if (!first || first > today) return 0;
 
   const days = Math.round((today - first) / 86400000);
   return Math.floor(days / 7) + 1;
 }
 
+function episodeBaselineDate(item) {
+  return parseDate(item.episodeUpdatedAt) ? item.episodeUpdatedAt : item.anchorDate;
+}
+
 function effectiveEpisode(item, today = startOfToday()) {
   if (item.status !== "airing") return item.currentEpisode;
-  const increments = countUpdatesSince(item.anchorDate, item.weekday, today);
+  const increments = countUpdatesSince(episodeBaselineDate(item), item.weekday, today);
   return Math.min(item.totalEpisodes, item.currentEpisode + increments);
+}
+
+function updateDateAfter(first, increments) {
+  const date = new Date(
+    first.getFullYear(),
+    first.getMonth(),
+    first.getDate() + (increments - 1) * 7
+  );
+  return formatDate(date);
+}
+
+function episodeAiringDate(item, today = startOfToday()) {
+  const episode = effectiveEpisode(item, today);
+  const airedIncrements = episode - item.currentEpisode;
+  const episodeDate = parseDate(item.episodeUpdatedAt) ? item.episodeUpdatedAt : null;
+
+  if (episodeDate) {
+    if (airedIncrements <= 0) return episodeDate;
+    const first = firstUpdateDate(episodeDate, item.weekday);
+    return first ? updateDateAfter(first, airedIncrements) : null;
+  }
+
+  if (item.status !== "airing" || airedIncrements <= 0) return null;
+  const first = firstUpdateDate(item.anchorDate, item.weekday);
+  return first ? updateDateAfter(first, airedIncrements) : null;
 }
 
 function weekdayMeta(value) {
@@ -266,6 +303,9 @@ function normalizeItem(item) {
   const totalEpisodes = Math.max(1, Number(item.totalEpisodes) || 1);
   const status = STATUSES.some((s) => s.value === item.status) ? item.status : "airing";
   const anchorDate = parseDate(item.anchorDate) ? item.anchorDate : todayDateString();
+  const parsedEpisodeDate = parseDate(item.episodeUpdatedAt);
+  const episodeUpdatedAt =
+    parsedEpisodeDate && parsedEpisodeDate <= startOfToday() ? item.episodeUpdatedAt : null;
 
   return {
     id: String(item.id || uid()),
@@ -275,6 +315,7 @@ function normalizeItem(item) {
     totalEpisodes: Math.min(totalEpisodes, 9999),
     status,
     anchorDate,
+    ...(episodeUpdatedAt ? { episodeUpdatedAt } : {}),
   };
 }
 
@@ -400,6 +441,7 @@ function renderBoard() {
           .map((item) => {
             const status = statusMeta(item.status);
             const episode = effectiveEpisode(item);
+            const airingDate = episodeAiringDate(item);
             const percent = progressPercent(item, episode);
             return `
               <button type="button" class="anime-item" data-id="${item.id}" aria-label="编辑 ${escapeHtml(item.name)}">
@@ -410,6 +452,7 @@ function renderBoard() {
                 <div class="anime-meta">
                   <span>每周${day.short}</span>
                   <span>第 ${episode} / ${item.totalEpisodes} 集</span>
+                  ${airingDate ? `<span>更新于 ${airingDate}</span>` : ""}
                 </div>
                 <div class="progress" aria-hidden="true">
                   <div class="progress-track">
@@ -441,6 +484,16 @@ function escapeHtml(value) {
     .replaceAll("'", "&#39;");
 }
 
+function refreshEpisodeDateWarning() {
+  const date = parseDate(els.fieldEpisodeDate.value);
+  const weekday = Number(els.fieldWeekday.value);
+  const mismatch = date && date.getDay() !== weekday;
+  els.fieldEpisodeDateWarn.hidden = !mismatch;
+  els.fieldEpisodeDateWarn.textContent = mismatch
+    ? `该日期是周${weekdayMeta(date.getDay()).short}，与更新日周${weekdayMeta(weekday).short}不一致`
+    : "";
+}
+
 function openCreate() {
   state.editingId = null;
   els.dialogTitle.textContent = "添加动漫";
@@ -451,6 +504,13 @@ function openCreate() {
   els.fieldWeekday.value = String(todayWeekday());
   els.fieldStatus.value = "airing";
   els.fieldCurrent.value = "1";
+  els.fieldCurrentDate.hidden = true;
+  els.fieldCurrentDate.textContent = "";
+  els.fieldEpisodeDate.max = todayDateString();
+  els.fieldEpisodeDate.value = todayDateString();
+  els.fieldEpisodeDateNote.hidden = true;
+  els.fieldEpisodeDateNote.textContent = "";
+  refreshEpisodeDateWarning();
   els.fieldTotal.value = "12";
   els.formError.hidden = true;
   els.dialog.showModal();
@@ -470,6 +530,17 @@ function openEdit(id) {
   els.fieldWeekday.value = String(item.weekday);
   els.fieldStatus.value = item.status;
   els.fieldCurrent.value = String(effectiveEpisode(item));
+  const airingDate = episodeAiringDate(item);
+  els.fieldCurrentDate.hidden = !airingDate;
+  els.fieldCurrentDate.textContent = airingDate ? `更新于 ${airingDate}` : "";
+  const hasEpisodeDate = Boolean(item.episodeUpdatedAt);
+  els.fieldEpisodeDate.max = todayDateString();
+  els.fieldEpisodeDate.value = hasEpisodeDate && airingDate ? airingDate : todayDateString();
+  els.fieldEpisodeDateNote.hidden = hasEpisodeDate;
+  els.fieldEpisodeDateNote.textContent = hasEpisodeDate
+    ? ""
+    : "旧条目未记录更新日期，已默认今天作为基线日期，请按实际播出日调整";
+  refreshEpisodeDateWarning();
   els.fieldTotal.value = String(item.totalEpisodes);
   els.formError.hidden = true;
   els.dialog.showModal();
@@ -486,6 +557,7 @@ function readForm() {
   const status = els.fieldStatus.value;
   const currentEpisode = Number(els.fieldCurrent.value);
   const totalEpisodes = Number(els.fieldTotal.value);
+  const episodeUpdatedAt = els.fieldEpisodeDate.value;
 
   if (!name) return { error: "请填写动漫名称" };
   if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
@@ -503,6 +575,17 @@ function readForm() {
   if (currentEpisode > totalEpisodes) {
     return { error: "当前集数不能大于总集数" };
   }
+  const episodeDate = parseDate(episodeUpdatedAt);
+  if (!episodeDate) {
+    return { error: "请选择当前集数更新日期" };
+  }
+  if (episodeDate > startOfToday()) {
+    return { error: "当前集数更新日期不能晚于今天" };
+  }
+
+  const existing = state.editingId
+    ? state.items.find((i) => i.id === state.editingId)
+    : null;
 
   return {
     item: {
@@ -512,7 +595,8 @@ function readForm() {
       status,
       currentEpisode,
       totalEpisodes,
-      anchorDate: todayDateString(),
+      anchorDate: existing?.anchorDate ?? todayDateString(),
+      episodeUpdatedAt,
     },
   };
 }
@@ -548,6 +632,9 @@ function bindEvents() {
   els.btnClose.addEventListener("click", closeDialog);
   els.btnCancel.addEventListener("click", closeDialog);
   els.btnUpdate?.addEventListener("click", applyUpdate);
+  els.fieldEpisodeDate.addEventListener("input", refreshEpisodeDateWarning);
+  els.fieldEpisodeDate.addEventListener("change", refreshEpisodeDateWarning);
+  els.fieldWeekday.addEventListener("change", refreshEpisodeDateWarning);
 
   els.btnTheme.addEventListener("click", (event) => {
     event.stopPropagation();

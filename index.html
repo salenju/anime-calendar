@@ -123,12 +123,20 @@
           <label class="field">
             <span>当前集数</span>
             <input type="number" id="field-current" name="currentEpisode" min="0" max="9999" required value="1" />
+            <small class="field-hint" id="field-current-date" hidden></small>
           </label>
           <label class="field">
             <span>总集数</span>
             <input type="number" id="field-total" name="totalEpisodes" min="1" max="9999" required value="12" />
           </label>
         </div>
+
+        <label class="field">
+          <span>当前集数更新日期</span>
+          <input type="date" id="field-episode-date" name="episodeUpdatedAt" required />
+          <small class="field-hint" id="field-episode-date-note" hidden></small>
+          <small class="field-hint" id="field-episode-date-warn" hidden></small>
+        </label>
 
         <p class="form-error" id="form-error" role="alert" hidden></p>
 
